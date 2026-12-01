@@ -7,6 +7,7 @@
 
 require_once 'includes/auth.php';
 require_once 'config/database.php';
+require_once 'includes/academic_programs.php';
 startSession();
 
 // If already logged in, redirect to dashboard
@@ -18,6 +19,17 @@ if (isLoggedIn()) {
 $error = '';
 $success = '';
 
+$student_id = '';
+$first_name = '';
+$middle_name = '';
+$last_name = '';
+$contact_number = '';
+$email = '';
+$personal_gmail = '';
+$degree_level = '';
+$program = '';
+$year_level = '';
+
 // Generate CSRF token for the form
 $csrf_token = generateCSRFToken();
 
@@ -27,18 +39,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Invalid form submission. Please try again.';
     } else {
         $student_id     = trim($_POST['student_id'] ?? '');
-        $full_name      = trim($_POST['full_name'] ?? '');
+        $first_name     = trim($_POST['first_name'] ?? '');
+        $middle_name    = trim($_POST['middle_name'] ?? '');
+        $last_name      = trim($_POST['last_name'] ?? '');
+        $contact_number = trim($_POST['contact_number'] ?? '');
         $email          = trim($_POST['email'] ?? '');
         $personal_gmail = trim($_POST['personal_gmail'] ?? '');
+        $degree_level   = trim($_POST['degree_level'] ?? '');
+        $program        = trim($_POST['program'] ?? '');
+        $year_level     = trim($_POST['year_level'] ?? '');
         $password       = $_POST['password'] ?? '';
         $confirm        = $_POST['confirm_password'] ?? '';
 
-        if (empty($student_id) || empty($full_name) || empty($email) || empty($personal_gmail) || empty($password) || empty($confirm)) {
-            $error = 'All fields are required.';
-        } elseif (!isValidCtuEmail($email)) {
-            $error = 'Official CTU email address (@ctu.edu.ph) is required for student registration. Unofficial email domains (such as @gmail.com, @yahoo.com, or @outlook.com) are not allowed.';
+        // Synchronize full_name for backward compatibility
+        $full_name = trim($first_name . ' ' . ($middle_name !== '' ? $middle_name . ' ' : '') . $last_name);
+
+        $required_labels = [
+            'Student ID'           => $student_id,
+            'First Name'           => $first_name,
+            'Last Name'            => $last_name,
+            'Contact Number'       => $contact_number,
+            'Personal Email'       => $personal_gmail,
+            'Degree Level'         => $degree_level,
+            'Academic Program'     => $program,
+            'Year Level'           => $year_level,
+            'CTU Student Email'    => $email,
+            'Password'             => $password,
+            'Confirm Password'     => $confirm,
+        ];
+
+        $missing = [];
+        foreach ($required_labels as $label => $val) {
+            if ($val === '') {
+                $missing[] = $label;
+            }
+        }
+
+        if (!empty($missing)) {
+            $error = 'Please fill in all required fields: ' . implode(', ', $missing) . '.';
         } elseif (!filter_var($personal_gmail, FILTER_VALIDATE_EMAIL)) {
             $error = 'Please enter a valid personal notification email address (e.g., Gmail, Yahoo, Outlook) for status updates.';
+        } elseif (!isValidAcademicCombination($degree_level, $program, $year_level)) {
+            $error = 'Please select a valid Degree Level, Academic Program, and Year Level / Standing combination.';
+        } elseif (!isValidCtuEmail($email)) {
+            $error = 'Official CTU email address (@ctu.edu.ph) is required for student registration. Unofficial email domains (such as @gmail.com, @yahoo.com, or @outlook.com) are not allowed.';
         } elseif ($password !== $confirm) {
             $error = 'Passwords do not match.';
         } else {
@@ -74,13 +118,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $hashed_password = password_hash($password, PASSWORD_BCRYPT);
                         // Role is strictly assigned on the server - users cannot select staff/admin
                         $role = 'student';
+                        $department = getDepartmentForProgram($program);
 
-                        $stmt = $conn->prepare("INSERT INTO users (student_id, full_name, email, personal_gmail, password, role) VALUES (?, ?, ?, ?, ?, ?)");
-                        $stmt->bind_param("ssssss", $student_id, $full_name, $email, $personal_gmail, $hashed_password, $role);
+                        $stmt = $conn->prepare("INSERT INTO users (student_id, first_name, middle_name, last_name, full_name, email, personal_gmail, contact_number, password, role, department, program, degree_level, year_level) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                        $stmt->bind_param("ssssssssssssss", $student_id, $first_name, $middle_name, $last_name, $full_name, $email, $personal_gmail, $contact_number, $hashed_password, $role, $department, $program, $degree_level, $year_level);
 
                         if ($stmt->execute()) {
-                            $success = 'Registration successful! You can now log in using your student email.';
-                            $student_id = $full_name = $email = $personal_gmail = '';
+                            $success = 'Registration successful! You can now log in using your CTU student email.';
+                            $student_id = $first_name = $middle_name = $last_name = $contact_number = $full_name = $email = $personal_gmail = $degree_level = $program = $year_level = '';
                             unset($_SESSION['csrf_token']);
                             $csrf_token = generateCSRFToken();
                         } else {
@@ -114,7 +159,7 @@ include 'includes/header.php';
         <div class="row align-items-center justify-content-center g-4">
 
             <!-- Left Branding Column -->
-            <div class="col-lg-6 auth-brand-col">
+            <div class="col-lg-5 auth-brand-col">
                 <img src="<?php echo url('assets/images/ctu-logo.png?v=3'); ?>" alt="CTU Official Seal" class="auth-brand-logo">
                 <h1 class="auth-brand-title">Cebu Technological University</h1>
                 <p class="auth-brand-subtitle">
@@ -123,9 +168,9 @@ include 'includes/header.php';
                 </p>
             </div>
 
-            <!-- Right Column: Registration Card (SWU / PHINMA Education style) -->
-            <div class="col-lg-6">
-                <div class="auth-form-card" style="max-width: 500px;">
+            <!-- Right Column: Registration Card -->
+            <div class="col-lg-7">
+                <div class="auth-form-card auth-form-card-register">
 
                     <!-- Top Form Header -->
                     <div class="auth-card-top-brand">
@@ -144,7 +189,7 @@ include 'includes/header.php';
 
                     <?php if (!empty($success)): ?>
                         <div class="alert alert-success py-2 small d-flex align-items-center mb-3">
-                            <i class="bi bi-check-circle-fill me-2"></i>
+                            <i class="bi bi-check-circle-fill me-2 flex-shrink-0"></i>
                             <div>
                                 <?php echo sanitize($success); ?>
                                 <a href="<?php echo url('login.php'); ?>" class="fw-semibold alert-link ms-1">Go to Sign In</a>
@@ -162,7 +207,13 @@ include 'includes/header.php';
                     <form method="POST" action="" id="studentRegisterForm">
                         <input type="hidden" name="csrf_token" value="<?php echo sanitize($csrf_token); ?>">
 
-                        <div class="row g-3">
+                        <!-- A. Personal Information -->
+                        <div class="auth-section-header">
+                            <i class="bi bi-person-vcard"></i>
+                            <span>Personal Information</span>
+                        </div>
+
+                        <div class="row gx-3 gy-0">
                             <!-- Student ID -->
                             <div class="col-sm-6">
                                 <div class="auth-input-group">
@@ -171,23 +222,126 @@ include 'includes/header.php';
                                     </label>
                                     <input type="text" class="auth-input-control" id="student_id" name="student_id"
                                         placeholder="e.g. 2024-0001"
-                                        value="<?php echo sanitize($student_id ?? ''); ?>" required>
+                                        value="<?php echo sanitize($student_id); ?>" required>
                                     <i class="bi bi-card-text auth-input-icon"></i>
                                 </div>
                             </div>
 
-                            <!-- Full Name -->
+                            <!-- Contact Number -->
                             <div class="col-sm-6">
                                 <div class="auth-input-group">
-                                    <label for="full_name" class="auth-input-label">
-                                        <span class="req">*</span> Full Name
+                                    <label for="contact_number" class="auth-input-label">
+                                        <span class="req">*</span> Contact Number
                                     </label>
-                                    <input type="text" class="auth-input-control" id="full_name" name="full_name"
-                                        placeholder="First and Last name"
-                                        value="<?php echo sanitize($full_name ?? ''); ?>" required>
+                                    <input type="text" class="auth-input-control" id="contact_number" name="contact_number"
+                                        placeholder="e.g. 09123456789"
+                                        value="<?php echo sanitize($contact_number); ?>" required>
+                                    <i class="bi bi-telephone auth-input-icon"></i>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="row gx-3 gy-0">
+                            <!-- First Name -->
+                            <div class="col-md-4">
+                                <div class="auth-input-group">
+                                    <label for="first_name" class="auth-input-label">
+                                        <span class="req">*</span> First Name
+                                    </label>
+                                    <input type="text" class="auth-input-control" id="first_name" name="first_name"
+                                        placeholder="First name"
+                                        value="<?php echo sanitize($first_name); ?>" required>
                                     <i class="bi bi-person auth-input-icon"></i>
                                 </div>
                             </div>
+
+                            <!-- Middle Name (Optional) -->
+                            <div class="col-md-4">
+                                <div class="auth-input-group">
+                                    <label for="middle_name" class="auth-input-label">
+                                        Middle Name <small class="text-muted fw-normal">(Opt.)</small>
+                                    </label>
+                                    <input type="text" class="auth-input-control" id="middle_name" name="middle_name"
+                                        placeholder="Middle name"
+                                        value="<?php echo sanitize($middle_name); ?>">
+                                    <i class="bi bi-person auth-input-icon"></i>
+                                </div>
+                            </div>
+
+                            <!-- Last Name -->
+                            <div class="col-md-4">
+                                <div class="auth-input-group">
+                                    <label for="last_name" class="auth-input-label">
+                                        <span class="req">*</span> Last Name
+                                    </label>
+                                    <input type="text" class="auth-input-control" id="last_name" name="last_name"
+                                        placeholder="Last name"
+                                        value="<?php echo sanitize($last_name); ?>" required>
+                                    <i class="bi bi-person auth-input-icon"></i>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Personal Email / Gmail -->
+                        <div class="auth-input-group">
+                            <label for="personal_gmail" class="auth-input-label">
+                                <span class="req">*</span> Personal Email / Gmail <small class="text-muted fw-normal">(for status notifications)</small>
+                            </label>
+                            <input type="email" class="auth-input-control" id="personal_gmail" name="personal_gmail"
+                                placeholder="yourname@gmail.com"
+                                value="<?php echo sanitize($personal_gmail); ?>" required>
+                            <i class="bi bi-bell auth-input-icon"></i>
+                        </div>
+
+                        <!-- B. Academic Information -->
+                        <div class="auth-section-header">
+                            <i class="bi bi-mortarboard"></i>
+                            <span>Academic Information</span>
+                        </div>
+
+                        <div class="row gx-3 gy-0">
+                            <!-- Degree Level -->
+                            <div class="col-md-5">
+                                <div class="auth-input-group">
+                                    <label for="degree_level" class="auth-input-label">
+                                        <span class="req">*</span> Degree Level
+                                    </label>
+                                    <select class="auth-input-control" id="degree_level" name="degree_level" required>
+                                        <option value="">-- Select Degree Level --</option>
+                                        <option value="Undergraduate" <?php echo $degree_level === 'Undergraduate' ? 'selected' : ''; ?>>Undergraduate</option>
+                                        <option value="Master's" <?php echo $degree_level === "Master's" ? 'selected' : ''; ?>>Master's</option>
+                                        <option value="Doctoral" <?php echo $degree_level === 'Doctoral' ? 'selected' : ''; ?>>Doctoral</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <!-- Academic Program -->
+                            <div class="col-md-7">
+                                <div class="auth-input-group">
+                                    <label for="program" class="auth-input-label">
+                                        <span class="req">*</span> Academic Program
+                                    </label>
+                                    <select class="auth-input-control" id="program" name="program" required>
+                                        <option value="">-- Select Degree Program --</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Year Level / Standing -->
+                        <div class="auth-input-group">
+                            <label for="year_level" class="auth-input-label">
+                                <span class="req">*</span> Year Level / Standing
+                            </label>
+                            <select class="auth-input-control" id="year_level" name="year_level" required>
+                                <option value="">-- Select Standing --</option>
+                            </select>
+                        </div>
+
+                        <!-- C. Account Credentials -->
+                        <div class="auth-section-header">
+                            <i class="bi bi-shield-lock"></i>
+                            <span>Account Credentials</span>
                         </div>
 
                         <!-- Login Student Email Address -->
@@ -197,22 +351,11 @@ include 'includes/header.php';
                             </label>
                             <input type="email" class="auth-input-control" id="email" name="email"
                                 placeholder="username@ctu.edu.ph or username@student.ctu.edu.ph"
-                                value="<?php echo sanitize($email ?? ''); ?>" required>
+                                value="<?php echo sanitize($email); ?>" required>
                             <i class="bi bi-envelope auth-input-icon"></i>
                         </div>
 
-                        <!-- Personal Email for Notifications (Gmail, Yahoo, Outlook, etc.) -->
-                        <div class="auth-input-group">
-                            <label for="personal_gmail" class="auth-input-label">
-                                <span class="req">*</span> Personal Notification Email <small class="text-muted fw-normal">(Gmail, Yahoo, Outlook, etc. for updates)</small>
-                            </label>
-                            <input type="email" class="auth-input-control" id="personal_gmail" name="personal_gmail"
-                                placeholder="yourname@gmail.com, yahoo.com, etc."
-                                value="<?php echo sanitize($personal_gmail ?? ''); ?>" required>
-                            <i class="bi bi-bell-fill auth-input-icon text-primary"></i>
-                        </div>
-
-                        <div class="row g-3">
+                        <div class="row gx-3 gy-0">
                             <!-- Password with Show/Hide toggle -->
                             <div class="col-sm-6">
                                 <div class="auth-input-group">
@@ -243,10 +386,10 @@ include 'includes/header.php';
                         </div>
 
                         <!-- Confirm Password Live Match Status -->
-                        <div id="confirmMatchMsg" class="small mt-1 mb-2 fw-medium" style="display: none;"></div>
+                        <div id="confirmMatchMsg" class="small mb-2 fw-medium" style="display: none;"></div>
 
                         <!-- Password Strength Meter -->
-                        <div class="password-meter-wrap mt-2 mb-3">
+                        <div class="password-meter-wrap mb-4">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <small class="text-muted fw-semibold" style="font-size: 0.76rem;">Password Strength:</small>
                                 <small id="strengthText" class="fw-bold text-muted" style="font-size: 0.76rem;">Not entered</small>
@@ -254,39 +397,6 @@ include 'includes/header.php';
                             <div class="progress" style="height: 6px; background-color: #e2e8f0; border-radius: 4px;">
                                 <div id="strengthBar" class="progress-bar" role="progressbar" style="width: 0%; border-radius: 4px; transition: width 0.25s ease, background-color 0.25s ease;"></div>
                             </div>
-                        </div>
-
-                        <!-- Live Password Requirement Checklist -->
-                        <div class="password-checklist-box mb-4 p-3 rounded" style="background-color: #f8fafc; border: 1px solid #e2e8f0;">
-                            <div class="d-flex align-items-center justify-content-between mb-2">
-                                <span class="fw-bold text-dark" style="font-size: 0.8rem;">
-                                    <i class="bi bi-shield-lock-fill text-primary me-1"></i> Student Password Policy
-                                </span>
-                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.68rem;">12+ Chars Required</span>
-                            </div>
-                            <ul class="list-unstyled mb-0" style="font-size: 0.77rem;" id="passwordChecklist">
-                                <li id="req-length" class="text-muted mb-1 d-flex align-items-center gap-2">
-                                    <i class="bi bi-circle"></i> <span>Minimum 12 characters long</span>
-                                </li>
-                                <li id="req-upper" class="text-muted mb-1 d-flex align-items-center gap-2">
-                                    <i class="bi bi-circle"></i> <span>At least one uppercase letter (A-Z)</span>
-                                </li>
-                                <li id="req-lower" class="text-muted mb-1 d-flex align-items-center gap-2">
-                                    <i class="bi bi-circle"></i> <span>At least one lowercase letter (a-z)</span>
-                                </li>
-                                <li id="req-number" class="text-muted mb-1 d-flex align-items-center gap-2">
-                                    <i class="bi bi-circle"></i> <span>At least one number (0-9)</span>
-                                </li>
-                                <li id="req-special" class="text-muted mb-1 d-flex align-items-center gap-2">
-                                    <i class="bi bi-circle"></i> <span>At least one special character (!@#$%^&*...)</span>
-                                </li>
-                                <li id="req-pattern" class="text-muted mb-1 d-flex align-items-center gap-2">
-                                    <i class="bi bi-circle"></i> <span>No repeated characters (aaa) or sequences (1234, abcd)</span>
-                                </li>
-                                <li id="req-username" class="text-muted d-flex align-items-center gap-2">
-                                    <i class="bi bi-circle"></i> <span>Does not contain your email username or name</span>
-                                </li>
-                            </ul>
                         </div>
 
                         <!-- Submit Button -->
@@ -315,10 +425,102 @@ include 'includes/header.php';
 
 <script>
     document.addEventListener('DOMContentLoaded', function() {
+        // ============================================================
+        // 1. Academic Cascading Dropdowns
+        // ============================================================
+        const academicData = <?php echo json_encode(getCtuAcademicPrograms()); ?>;
+        const initialProgram = <?php echo json_encode($program); ?>;
+        const initialYearLevel = <?php echo json_encode($year_level); ?>;
+
+        const levelSelect = document.getElementById('degree_level');
+        const programSelect = document.getElementById('program');
+        const yearSelect = document.getElementById('year_level');
+
+        function syncSelectPlaceholderState(selectEl) {
+            if (!selectEl) return;
+            if (!selectEl.value) {
+                selectEl.classList.add('is-placeholder');
+            } else {
+                selectEl.classList.remove('is-placeholder');
+            }
+        }
+
+        function updateYearLevels(selectedYearOverride) {
+            const level = levelSelect.value;
+            const prog = programSelect.value;
+
+            yearSelect.innerHTML = '<option value="">-- Select Standing --</option>';
+
+            let years = [];
+            if (academicData[level] && academicData[level][prog]) {
+                years = academicData[level][prog].year_levels || [];
+            } else if (level === "Master's") {
+                years = ["1st Year Master's", "2nd Year Master's", "Comprehensive Exam / Thesis", "Graduated / Alumni"];
+            } else if (level === 'Doctoral') {
+                years = ["1st Year Doctoral", "2nd Year Doctoral", "Dissertation Candidate", "Graduated / Alumni"];
+            } else if (level === 'Undergraduate') {
+                years = ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Graduated / Alumni'];
+            }
+
+            years.forEach(function(yr) {
+                const opt = document.createElement('option');
+                opt.value = yr;
+                opt.textContent = yr;
+                if (selectedYearOverride && yr === selectedYearOverride) {
+                    opt.selected = true;
+                }
+                yearSelect.appendChild(opt);
+            });
+
+            syncSelectPlaceholderState(yearSelect);
+        }
+
+        function updateProgramDropdown(selectedProgramOverride, selectedYearOverride) {
+            const level = levelSelect.value;
+            programSelect.innerHTML = '<option value="">-- Select Degree Program --</option>';
+
+            if (academicData[level]) {
+                for (const progName in academicData[level]) {
+                    const opt = document.createElement('option');
+                    opt.value = progName;
+                    opt.textContent = progName;
+                    if (selectedProgramOverride && progName === selectedProgramOverride) {
+                        opt.selected = true;
+                    }
+                    programSelect.appendChild(opt);
+                }
+            }
+
+            syncSelectPlaceholderState(levelSelect);
+            syncSelectPlaceholderState(programSelect);
+            updateYearLevels(selectedYearOverride);
+        }
+
+        if (levelSelect && programSelect && yearSelect) {
+            levelSelect.addEventListener('change', function() {
+                updateProgramDropdown('', '');
+            });
+            programSelect.addEventListener('change', function() {
+                syncSelectPlaceholderState(programSelect);
+                updateYearLevels('');
+            });
+            yearSelect.addEventListener('change', function() {
+                syncSelectPlaceholderState(yearSelect);
+            });
+
+            // Initialize dropdowns (preserving POST selections on validation error)
+            updateProgramDropdown(initialProgram, initialYearLevel);
+        }
+
+        // ============================================================
+        // 2. Password Visibility Toggles & Live Policy Validation
+        // ============================================================
         const pwdInput = document.getElementById('password');
         const confirmInput = document.getElementById('confirm_password');
         const emailInput = document.getElementById('email');
-        const nameInput = document.getElementById('full_name');
+        const firstNameInput = document.getElementById('first_name');
+        const middleNameInput = document.getElementById('middle_name');
+        const lastNameInput = document.getElementById('last_name');
 
         const togglePwdBtn = document.getElementById('togglePasswordBtn');
         const togglePwdIcon = document.getElementById('togglePasswordIcon');
@@ -329,16 +531,6 @@ include 'includes/header.php';
         const strengthText = document.getElementById('strengthText');
         const confirmMsg = document.getElementById('confirmMatchMsg');
 
-        // Rule DOM elements
-        const reqLength = document.getElementById('req-length');
-        const reqUpper = document.getElementById('req-upper');
-        const reqLower = document.getElementById('req-lower');
-        const reqNumber = document.getElementById('req-number');
-        const reqSpecial = document.getElementById('req-special');
-        const reqPattern = document.getElementById('req-pattern');
-        const reqUsername = document.getElementById('req-username');
-
-        // 1. Password show/hide toggles
         if (togglePwdBtn && pwdInput && togglePwdIcon) {
             togglePwdBtn.addEventListener('click', function() {
                 const isPwd = pwdInput.getAttribute('type') === 'password';
@@ -355,7 +547,6 @@ include 'includes/header.php';
             });
         }
 
-        // Helper: detect 4-char sequences (1234, abcd, qwerty, etc.)
         function hasSequentialPattern(val) {
             const lower = val.toLowerCase();
             const keyPatterns = ['qwerty', 'asdfgh', 'zxcvbn', 'ytrewq', 'hgfdsa', 'nbvcxz'];
@@ -368,33 +559,53 @@ include 'includes/header.php';
                     const c2 = lower.charCodeAt(i + 1);
                     const c3 = lower.charCodeAt(i + 2);
                     const c4 = lower.charCodeAt(i + 3);
-                    // Ascending
+                    const isDigitRun = (c1 >= 48 && c1 <= 57) && (c4 >= 48 && c4 <= 57);
+                    const isAlphaRun = (c1 >= 97 && c1 <= 122) && (c4 >= 97 && c4 <= 122);
+                    if (!isDigitRun && !isAlphaRun) continue;
                     if (c2 === c1 + 1 && c3 === c2 + 1 && c4 === c3 + 1) return true;
-                    // Descending
                     if (c2 === c1 - 1 && c3 === c2 - 1 && c4 === c3 - 1) return true;
                 }
             }
             return false;
         }
 
-        // Update individual rule UI element
-        function setRuleStatus(elem, isPassed) {
-            if (!elem) return;
-            const icon = elem.querySelector('i');
-            if (isPassed) {
-                elem.className = 'text-success mb-1 d-flex align-items-center gap-2 fw-medium';
-                if (icon) icon.className = 'bi bi-check-circle-fill text-success';
+        function getFullNameValue() {
+            const f = firstNameInput ? firstNameInput.value.trim() : '';
+            const m = middleNameInput ? middleNameInput.value.trim() : '';
+            const l = lastNameInput ? lastNameInput.value.trim() : '';
+            return [f, m, l].filter(Boolean).join(' ').toLowerCase();
+        }
+
+        function validateConfirm() {
+            if (!confirmInput || !pwdInput || !confirmMsg) return;
+            const pwd = pwdInput.value;
+            const confirm = confirmInput.value;
+
+            if (!confirm) {
+                confirmMsg.style.display = 'none';
+                confirmMsg.textContent = '';
+                confirmInput.classList.remove('is-valid', 'is-invalid');
+                return;
+            }
+
+            confirmMsg.style.display = 'block';
+            if (pwd === confirm) {
+                confirmInput.classList.remove('is-invalid');
+                confirmInput.classList.add('is-valid');
+                confirmMsg.className = 'small mb-2 fw-medium text-success';
+                confirmMsg.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Passwords match.';
             } else {
-                elem.className = 'text-muted mb-1 d-flex align-items-center gap-2';
-                if (icon) icon.className = 'bi bi-circle';
+                confirmInput.classList.remove('is-valid');
+                confirmInput.classList.add('is-invalid');
+                confirmMsg.className = 'small mb-2 fw-medium text-danger';
+                confirmMsg.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Passwords do not match.';
             }
         }
 
-        // 2. Real-time checklist and strength validation
         function validatePassword() {
             const pwd = pwdInput ? pwdInput.value : '';
             const email = emailInput ? emailInput.value.toLowerCase().trim() : '';
-            const name = nameInput ? nameInput.value.toLowerCase().trim() : '';
+            const name = getFullNameValue();
             const pwdLower = pwd.toLowerCase();
 
             if (!pwd) {
@@ -402,38 +613,21 @@ include 'includes/header.php';
                 strengthBar.className = 'progress-bar';
                 strengthText.textContent = 'Not entered';
                 strengthText.className = 'fw-bold text-muted';
-                [reqLength, reqUpper, reqLower, reqNumber, reqSpecial, reqPattern, reqUsername].forEach(el => setRuleStatus(el, false));
+                pwdInput.classList.remove('is-valid', 'is-invalid');
                 validateConfirm();
                 return;
             }
 
-            // Rule 1: Length >= 12
             const passLength = pwd.length >= 12;
-            setRuleStatus(reqLength, passLength);
-
-            // Rule 2: Uppercase
             const passUpper = /[A-Z]/.test(pwd);
-            setRuleStatus(reqUpper, passUpper);
-
-            // Rule 3: Lowercase
             const passLower = /[a-z]/.test(pwd);
-            setRuleStatus(reqLower, passLower);
-
-            // Rule 4: Number
             const passNumber = /[0-9]/.test(pwd);
-            setRuleStatus(reqNumber, passNumber);
-
-            // Rule 5: Special Character
             const passSpecial = /[^A-Za-z0-9]/.test(pwd);
-            setRuleStatus(reqSpecial, passSpecial);
 
-            // Rule 6: No 3+ repeats or sequences
             const hasRepeat = /(.)\1{2,}/.test(pwd);
             const hasSeq = hasSequentialPattern(pwd);
             const passPattern = !hasRepeat && !hasSeq;
-            setRuleStatus(reqPattern, passPattern);
 
-            // Rule 7: No username or name substrings (len >= 3)
             let passUsername = true;
             if (email.indexOf('@') !== -1) {
                 const username = email.split('@')[0];
@@ -455,9 +649,7 @@ include 'includes/header.php';
                     }
                 }
             }
-            setRuleStatus(reqUsername, passUsername);
 
-            // Calculate score
             const checks = [passLength, passUpper, passLower, passNumber, passSpecial, passPattern, passUsername];
             const passedCount = checks.filter(Boolean).length;
 
@@ -483,43 +675,23 @@ include 'includes/header.php';
                 strengthText.className = 'fw-bold text-success';
             }
 
+            if (passedCount === 7) {
+                pwdInput.classList.remove('is-invalid');
+                pwdInput.classList.add('is-valid');
+            } else {
+                pwdInput.classList.remove('is-valid');
+                pwdInput.classList.add('is-invalid');
+            }
+
             validateConfirm();
         }
 
-        // 3. Confirm Password Match Validation
-        function validateConfirm() {
-            if (!confirmInput || !pwdInput) return;
-            const pwd = pwdInput.value;
-            const confirm = confirmInput.value;
-
-            if (!confirm) {
-                confirmMsg.style.display = 'none';
-                confirmMsg.textContent = '';
-                return;
-            }
-
-            confirmMsg.style.display = 'block';
-            if (pwd === confirm) {
-                confirmMsg.className = 'small mt-1 mb-2 fw-medium text-success';
-                confirmMsg.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Passwords match.';
-            } else {
-                confirmMsg.className = 'small mt-1 mb-2 fw-medium text-danger';
-                confirmMsg.innerHTML = '<i class="bi bi-x-circle-fill me-1"></i> Passwords do not match.';
-            }
-        }
-
-        if (pwdInput) {
-            pwdInput.addEventListener('input', validatePassword);
-        }
-        if (confirmInput) {
-            confirmInput.addEventListener('input', validateConfirm);
-        }
-        if (emailInput) {
-            emailInput.addEventListener('input', validatePassword);
-        }
-        if (nameInput) {
-            nameInput.addEventListener('input', validatePassword);
-        }
+        if (pwdInput) pwdInput.addEventListener('input', validatePassword);
+        if (confirmInput) confirmInput.addEventListener('input', validateConfirm);
+        if (emailInput) emailInput.addEventListener('input', validatePassword);
+        if (firstNameInput) firstNameInput.addEventListener('input', validatePassword);
+        if (middleNameInput) middleNameInput.addEventListener('input', validatePassword);
+        if (lastNameInput) lastNameInput.addEventListener('input', validatePassword);
     });
 </script>
 

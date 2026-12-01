@@ -33,6 +33,19 @@ $user_name = $_SESSION['full_name'] ?? 'User';
 $user_role = $_SESSION['role'] ?? 'student';
 $user_email = $_SESSION['email'] ?? '';
 $user_sid = $_SESSION['student_id'] ?? '';
+$user_avatar = $_SESSION['avatar'] ?? null;
+
+// Always fetch the latest avatar for the logged‑in user (ensures top‑bar updates after profile changes)
+if (isLoggedIn() && isset($_SESSION['user_id'])) {
+    $av_stmt = $conn->prepare("SELECT avatar FROM users WHERE id = ?");
+    if ($av_stmt) {
+        $av_stmt->bind_param("i", $_SESSION['user_id']);
+        $av_stmt->execute();
+        $user_avatar = $av_stmt->get_result()->fetch_assoc()['avatar'] ?? null;
+        $_SESSION['avatar'] = $user_avatar;
+        $av_stmt->close();
+    }
+}
 
 // Generate user initials (e.g., "Juan Dela Cruz" -> "JC", "Maria" -> "M")
 $name_parts = preg_split('/\s+/', trim($user_name));
@@ -73,7 +86,7 @@ if (!function_exists('isNavActive')) {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 
     <!-- Custom Modern Minimalist CSS -->
-    <link href="<?php echo url('assets/css/style.css'); ?>" rel="stylesheet">
+    <link href="<?php echo url('assets/css/style.css') . '?v=' . (file_exists(__DIR__ . '/../assets/css/style.css') ? filemtime(__DIR__ . '/../assets/css/style.css') : time()); ?>" rel="stylesheet">
 </head>
 
 <body class="<?php echo !empty($hide_nav) ? 'auth-clean-body' : ''; ?>">
@@ -130,8 +143,12 @@ if (!function_exists('isNavActive')) {
                             <div class="dropdown flex-grow-1">
                                 <button class="btn btn-sm btn-white border d-flex align-items-center gap-2 w-100 text-start p-1 pe-2 dropdown-toggle bg-white"
                                     type="button" id="mobileDrawerUserDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-                                    <div class="user-avatar-circle" style="width: 32px; height: 32px; font-size: 0.75rem;">
-                                        <?php echo sanitize($initials); ?>
+                                    <div class="user-avatar-circle" style="width: 32px; height: 32px; font-size: 0.75rem; overflow: hidden; padding: 0;">
+                                        <?php if (!empty($user_avatar) && file_exists(__DIR__ . '/../uploads/avatars/' . $user_avatar)): ?>
+                                            <img src="<?php echo url('uploads/avatars/' . htmlspecialchars($user_avatar)); ?>" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover;">
+                                        <?php else: ?>
+                                            <?php echo sanitize($initials); ?>
+                                        <?php endif; ?>
                                     </div>
                                     <div class="leading-tight text-truncate" style="max-width: 140px;">
                                         <strong class="d-block text-truncate text-dark" style="font-size: 0.8rem;"><?php echo sanitize($user_name); ?></strong>
@@ -147,6 +164,16 @@ if (!function_exists('isNavActive')) {
                                             <small class="d-block text-primary font-monospace mt-1">ID: <?php echo sanitize($user_sid); ?></small>
                                         <?php endif; ?>
                                     </li>
+                                    <?php if ($user_role === 'student'): ?>
+                                        <li>
+                                            <hr class="dropdown-divider my-1">
+                                        </li>
+                                        <li>
+                                            <a class="dropdown-item py-2 small d-flex align-items-center gap-2" href="<?php echo url('student/profile.php'); ?>">
+                                                <i class="bi bi-person-circle text-primary"></i> My Profile
+                                            </a>
+                                        </li>
+                                    <?php endif; ?>
                                     <li>
                                         <hr class="dropdown-divider my-1">
                                     </li>
@@ -326,7 +353,13 @@ if (!function_exists('isNavActive')) {
                             <div class="dropdown">
                                 <button class="topbar-user-btn dropdown-toggle d-flex align-items-center gap-2 border-0 bg-transparent"
                                     type="button" id="desktopUserDropdown" data-bs-toggle="dropdown" aria-expanded="false">
-                                    <div class="user-avatar-circle"><?php echo sanitize($initials); ?></div>
+                                    <div class="user-avatar-circle" style="overflow: hidden; padding: 0;">
+                                        <?php if (!empty($user_avatar) && file_exists(__DIR__ . '/../uploads/avatars/' . $user_avatar)): ?>
+                                            <img src="<?php echo url('uploads/avatars/' . htmlspecialchars($user_avatar)); ?>" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover;">
+                                        <?php else: ?>
+                                            <?php echo sanitize($initials); ?>
+                                        <?php endif; ?>
+                                    </div>
                                     <div class="text-start leading-tight">
                                         <span class="d-block fw-semibold text-dark" style="font-size: 0.85rem; line-height: 1.2;"><?php echo sanitize($user_name); ?></span>
                                         <small class="text-muted text-capitalize" style="font-size: 0.72rem;"><?php echo sanitize($user_role); ?></small>
@@ -344,6 +377,16 @@ if (!function_exists('isNavActive')) {
                                             <span class="d-block text-muted font-monospace small mt-1">ID: <?php echo sanitize($user_sid); ?></span>
                                         <?php endif; ?>
                                     </li>
+                                    <?php if ($user_role === 'student'): ?>
+                                        <li>
+                                            <a class="dropdown-item py-2 small d-flex align-items-center gap-2" href="<?php echo url('student/profile.php'); ?>">
+                                                <i class="bi bi-person-circle text-primary"></i> My Profile
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <hr class="dropdown-divider my-1">
+                                        </li>
+                                    <?php endif; ?>
                                     <li>
                                         <a class="dropdown-item py-2 small text-danger d-flex align-items-center gap-2" href="<?php echo url('logout.php'); ?>">
                                             <i class="bi bi-box-arrow-right"></i> Sign Out

@@ -58,7 +58,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (!isValidCtuEmail($email)) {
             $error = 'Access restricted: Please enter an official CTU email address (@ctu.edu.ph). Unofficial email domains (such as @gmail.com, @yahoo.com, or @outlook.com) are not permitted.';
         } else {
-            $stmt = $conn->prepare("SELECT id, full_name, email, password, role, student_id FROM users WHERE email = ?");
+            $stmt = $conn->prepare("SELECT id, full_name, email, password, role, student_id, avatar FROM users WHERE email = ?");
             $stmt->bind_param("s", $email);
             $stmt->execute();
             $result = $stmt->get_result();
@@ -72,6 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $_SESSION['email'] = $user['email'];
                     $_SESSION['role'] = $user['role'];
                     $_SESSION['student_id'] = $user['student_id'];
+                    $_SESSION['avatar'] = $user['avatar'] ?? null;
 
                     session_regenerate_id(true);
 

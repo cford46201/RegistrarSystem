@@ -15,6 +15,15 @@ $full_name  = $_SESSION['full_name'];
 $student_id = $_SESSION['student_id'] ?? 'N/A';
 $today      = date('Y-m-d');
 
+// Fetch student academic standing & program
+$profile_stmt = $conn->prepare("SELECT program, year_level, department FROM users WHERE id = ?");
+$profile_stmt->bind_param("i", $user_id);
+$profile_stmt->execute();
+$user_profile = $profile_stmt->get_result()->fetch_assoc();
+$profile_stmt->close();
+$student_program = $user_profile['program'] ?? '';
+$student_year    = $user_profile['year_level'] ?? '';
+
 // 1. Check for student's active queue today (Waiting or Serving)
 $stmt = $conn->prepare("
     SELECT queue_number, service_type, status, created_at 
@@ -69,6 +78,10 @@ include __DIR__ . '/../includes/header.php';
             <h2>Welcome, <?php echo sanitize($full_name); ?></h2>
             <div class="meta-info">
                 <span><i class="bi bi-person-badge me-1"></i>Student ID: <strong><?php echo sanitize($student_id); ?></strong></span>
+                <?php if (!empty($student_program)): ?>
+                    <span class="mx-2 opacity-50">&bull;</span>
+                    <span><i class="bi bi-mortarboard me-1"></i><strong><?php echo sanitize($student_program); ?></strong><?php echo !empty($student_year) ? ' (' . sanitize($student_year) . ')' : ''; ?></span>
+                <?php endif; ?>
                 <span class="mx-2 opacity-50">&bull;</span>
                 <span><i class="bi bi-calendar3 me-1"></i><?php echo date('F d, Y'); ?></span>
                 <span class="mx-2 opacity-50">&bull;</span>
@@ -76,6 +89,9 @@ include __DIR__ . '/../includes/header.php';
             </div>
         </div>
         <div class="d-flex gap-2 flex-wrap">
+            <a href="<?php echo url('student/profile.php'); ?>" class="btn btn-hero-outline px-3 py-2">
+                <i class="bi bi-person-circle me-1"></i>My Profile
+            </a>
             <a href="<?php echo url('student/request_document.php'); ?>" class="btn btn-hero-action px-3 py-2">
                 <i class="bi bi-file-earmark-plus me-1"></i>Request Document
             </a>
