@@ -52,18 +52,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
 // Filter handling
 $status_filter = trim($_GET['status'] ?? '');
-$allowed_filters = ['Pending', 'Processing', 'Approved', 'Ready for Pickup', 'Completed', 'Rejected'];
+$allowed_filters = ['Pending', 'Processing', 'Approved', 'Ready for Pickup', 'Completed', 'Rejected', 'Cancelled'];
 
-// Count summary
+// Count summary (exclude student-cancelled requests from actionable workflow counts)
 $counts_query = "
     SELECT 
         COUNT(*) as total,
-        SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending,
-        SUM(CASE WHEN status = 'Processing' THEN 1 ELSE 0 END) as processing,
-        SUM(CASE WHEN status = 'Approved' THEN 1 ELSE 0 END) as approved,
-        SUM(CASE WHEN status = 'Ready for Pickup' THEN 1 ELSE 0 END) as ready,
-        SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
-        SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) as rejected
+        SUM(CASE WHEN status = 'Pending' AND is_cancelled = 0 THEN 1 ELSE 0 END) as pending,
+        SUM(CASE WHEN status = 'Processing' AND is_cancelled = 0 THEN 1 ELSE 0 END) as processing,
+        SUM(CASE WHEN status = 'Approved' AND is_cancelled = 0 THEN 1 ELSE 0 END) as approved,
+        SUM(CASE WHEN status = 'Ready for Pickup' AND is_cancelled = 0 THEN 1 ELSE 0 END) as ready,
+        SUM(CASE WHEN status = 'Completed' AND is_cancelled = 0 THEN 1 ELSE 0 END) as completed,
+        SUM(CASE WHEN status = 'Rejected' AND is_cancelled = 0 THEN 1 ELSE 0 END) as rejected,
+        SUM(CASE WHEN is_cancelled = 1 THEN 1 ELSE 0 END) as cancelled
     FROM document_requests
 ";
 $counts_res = $conn->query($counts_query)->fetch_assoc();
@@ -77,11 +78,7 @@ $requests_query = "
     JOIN document_types dt ON dr.document_type_id = dt.id
 ";
 
-if (in_array($status_filter, $allowed_filters)) {
-    $requests_query .= " WHERE dr.status = '" . $conn->real_escape_string($status_filter) . "'";
-}
-
-$requests_query .= " ORDER BY CASE dr.status 
+$order_clause = " ORDER BY dr.is_cancelled ASC, CASE dr.status 
     WHEN 'Ready for Pickup' THEN 1 
     WHEN 'Pending' THEN 2 
     WHEN 'Processing' THEN 3 
@@ -89,7 +86,20 @@ $requests_query .= " ORDER BY CASE dr.status
     WHEN 'Completed' THEN 5 
     ELSE 6 END, dr.requested_at DESC";
 
-$requests_res = $conn->query($requests_query);
+if ($status_filter === 'Cancelled') {
+    $requests_query .= " WHERE dr.is_cancelled = 1" . $order_clause;
+    $requests_res = $conn->query($requests_query);
+} elseif (in_array($status_filter, $allowed_filters, true)) {
+    $requests_query .= " WHERE dr.status = ? AND dr.is_cancelled = 0" . $order_clause;
+    $req_stmt = $conn->prepare($requests_query);
+    $req_stmt->bind_param("s", $status_filter);
+    $req_stmt->execute();
+    $requests_res = $req_stmt->get_result();
+    $req_stmt->close();
+} else {
+    $requests_query .= $order_clause;
+    $requests_res = $conn->query($requests_query);
+}
 
 $page_title = 'Manage Document Requests';
 include __DIR__ . '/../includes/header.php';
@@ -158,6 +168,9 @@ $csrf_token = generateCSRFToken();
             <a href="<?php echo url('staff/manage_requests.php?status=Completed'); ?>" class="btn <?php echo $status_filter === 'Completed' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
                 Completed (<?php echo (int)($counts_res['completed'] ?? 0); ?>)
             </a>
+            <a href="<?php echo url('staff/manage_requests.php?status=Cancelled'); ?>" class="btn <?php echo $status_filter === 'Cancelled' ? 'btn-danger fw-bold' : 'btn-outline-danger'; ?>">
+                Cancelled (<?php echo (int)($counts_res['cancelled'] ?? 0); ?>)
+            </a>
         </div>
     </div>
 
@@ -189,20 +202,21 @@ $csrf_token = generateCSRFToken();
                         <?php else: ?>
                             <?php while ($row = $requests_res->fetch_assoc()): 
                                 $fee_val = floatval($row['fee'] ?? 0);
-                                $is_ready = ($row['status'] === 'Ready for Pickup');
+                                $is_cancelled = ((int)($row['is_cancelled'] ?? 0) === 1);
+                                $is_ready = (!$is_cancelled && $row['status'] === 'Ready for Pickup');
                             ?>
-                                <tr class="<?php echo $is_ready ? 'table-success-subtle border-start border-4 border-success' : ''; ?>">
+                                <tr class="<?php echo $is_cancelled ? 'table-light text-muted' : ($is_ready ? 'table-success-subtle border-start border-4 border-success' : ''); ?>">
                                     <td>
                                         <span class="fw-bold text-primary font-monospace"><?php echo sanitize($row['tracking_number']); ?></span>
                                         <div class="text-muted" style="font-size: 11px;"><?php echo date('M d, Y h:i A', strtotime($row['requested_at'])); ?></div>
                                     </td>
                                     <td>
-                                        <div class="fw-semibold text-dark"><?php echo sanitize($row['full_name']); ?></div>
+                                        <div class="fw-semibold <?php echo $is_cancelled ? 'text-muted' : 'text-dark'; ?>"><?php echo sanitize($row['full_name']); ?></div>
                                         <small class="text-muted"><?php echo sanitize($row['student_id'] ?: 'N/A'); ?> &bull; <?php echo sanitize($row['ctu_email']); ?></small>
                                     </td>
                                     <td>
-                                        <div class="fw-semibold text-dark"><?php echo sanitize($row['document_name']); ?></div>
-                                        <small class="text-success fw-semibold">
+                                        <div class="fw-semibold <?php echo $is_cancelled ? 'text-muted' : 'text-dark'; ?>"><?php echo sanitize($row['document_name']); ?></div>
+                                        <small class="<?php echo $is_cancelled ? 'text-muted' : 'text-success fw-semibold'; ?>">
                                             Fee: ₱<?php echo number_format($fee_val, 2); ?> (Pay at Cashier)
                                         </small>
                                     </td>
@@ -212,72 +226,140 @@ $csrf_token = generateCSRFToken();
                                         </small>
                                     </td>
                                     <td>
-                                        <?php
-                                        $badge_class = match($row['status']) {
-                                            'Pending' => 'bg-warning text-dark',
-                                            'Processing' => 'bg-info text-dark',
-                                            'Approved' => 'bg-primary text-white',
-                                            'Ready for Pickup' => 'bg-success text-white',
-                                            'Completed' => 'bg-secondary text-white',
-                                            'Rejected' => 'bg-danger text-white',
-                                            default => 'bg-light text-dark'
-                                        };
-                                        ?>
-                                        <span class="badge <?php echo $badge_class; ?> px-2 py-1"><?php echo sanitize($row['status']); ?></span>
-                                        <?php if (!empty($row['last_notified_status'])): ?>
-                                            <div style="font-size: 10px; color: #198754;" title="Last status emailed to student">
-                                                <i class="bi bi-envelope-check"></i> Emailed: <?php echo sanitize($row['last_notified_status']); ?>
-                                            </div>
+                                        <?php if ($is_cancelled): ?>
+                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
+                                                <i class="bi bi-x-circle me-1"></i>Cancelled by Student
+                                            </span>
+                                            <?php if (!empty($row['cancelled_at'])): ?>
+                                                <div class="text-muted mt-1" style="font-size: 11px;">
+                                                    <?php echo date('M d, Y h:i A', strtotime($row['cancelled_at'])); ?>
+                                                </div>
+                                            <?php endif; ?>
+                                            <?php if (!empty($row['cancel_reason'])): ?>
+                                                <div class="text-muted text-truncate" style="font-size: 11px; max-width: 180px;" title="<?php echo sanitize($row['cancel_reason']); ?>">
+                                                    Reason: <?php echo sanitize($row['cancel_reason']); ?>
+                                                </div>
+                                            <?php endif; ?>
+                                        <?php else: ?>
+                                            <?php
+                                            $badge_class = match($row['status']) {
+                                                'Pending' => 'bg-warning text-dark',
+                                                'Processing' => 'bg-info text-dark',
+                                                'Approved' => 'bg-primary text-white',
+                                                'Ready for Pickup' => 'bg-success text-white',
+                                                'Completed' => 'bg-secondary text-white',
+                                                'Rejected' => 'bg-danger text-white',
+                                                default => 'bg-light text-dark'
+                                            };
+                                            ?>
+                                            <span class="badge <?php echo $badge_class; ?> px-2 py-1"><?php echo sanitize($row['status']); ?></span>
+                                            <?php if (!empty($row['last_notified_status'])): ?>
+                                                <div style="font-size: 10px; color: #198754;" title="Last status emailed to student">
+                                                    <i class="bi bi-envelope-check"></i> Emailed: <?php echo sanitize($row['last_notified_status']); ?>
+                                                </div>
+                                            <?php endif; ?>
                                         <?php endif; ?>
                                     </td>
                                     <td>
-                                        <!-- Status Update Modal Trigger -->
-                                        <button type="button" class="btn btn-sm <?php echo $is_ready ? 'btn-success fw-bold' : 'btn-outline-primary'; ?>" 
-                                                data-bs-toggle="modal" data-bs-target="#updateModal<?php echo $row['id']; ?>">
-                                            <?php if ($is_ready): ?>
-                                                <i class="bi bi-check2-circle me-1"></i>Release / Update
-                                            <?php else: ?>
-                                                <i class="bi bi-pencil-square me-1"></i>Update
-                                            <?php endif; ?>
-                                        </button>
+                                        <?php if ($is_cancelled): ?>
+                                            <!-- Read-only View Cancelled Trigger (no status actions allowed) -->
+                                            <button type="button" class="btn btn-sm btn-outline-secondary"
+                                                    data-bs-toggle="modal" data-bs-target="#viewCancelledModal<?php echo $row['id']; ?>">
+                                                <i class="bi bi-eye me-1"></i>View Cancelled
+                                            </button>
 
-                                        <!-- Update Modal -->
-                                        <div class="modal fade" id="updateModal<?php echo $row['id']; ?>" tabindex="-1" aria-hidden="true">
-                                            <div class="modal-dialog modal-dialog-centered modal-lg text-start">
-                                                <div class="modal-content">
-                                                    <form method="POST" action="">
-                                                        <div class="modal-header <?php echo $is_ready ? 'bg-success text-white' : ''; ?>">
-                                                            <h5 class="modal-title fs-6 fw-bold">
-                                                                Update Request #<?php echo sanitize($row['tracking_number']); ?>
+                                            <!-- Read-Only Cancelled Request Modal -->
+                                            <div class="modal fade" id="viewCancelledModal<?php echo $row['id']; ?>" tabindex="-1" aria-hidden="true">
+                                                <div class="modal-dialog modal-dialog-centered text-start">
+                                                    <div class="modal-content">
+                                                        <div class="modal-header bg-light">
+                                                            <h5 class="modal-title fs-6 fw-bold text-danger">
+                                                                <i class="bi bi-x-circle me-1"></i>Cancelled Request #<?php echo sanitize($row['tracking_number']); ?>
                                                             </h5>
-                                                            <button type="button" class="btn-close <?php echo $is_ready ? 'btn-close-white' : ''; ?>" data-bs-dismiss="modal" aria-label="Close"></button>
+                                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                                         </div>
                                                         <div class="modal-body">
-                                                            <input type="hidden" name="action" value="update_status">
-                                                            <input type="hidden" name="csrf_token" value="<?php echo sanitize($csrf_token); ?>">
-                                                            <input type="hidden" name="request_id" value="<?php echo $row['id']; ?>">
-
-                                                            <div class="row g-3 mb-3">
-                                                                <div class="col-md-6">
-                                                                    <label class="form-label small fw-semibold text-muted">Student Name</label>
-                                                                    <input type="text" class="form-control form-control-sm bg-light" value="<?php echo sanitize($row['full_name']); ?>" readonly>
-                                                                </div>
-                                                                <div class="col-md-6">
-                                                                    <label class="form-label small fw-semibold text-muted">Student ID</label>
-                                                                    <input type="text" class="form-control form-control-sm bg-light" value="<?php echo sanitize($row['student_id'] ?: 'N/A'); ?>" readonly>
+                                                            <div class="alert alert-danger py-2 small mb-3">
+                                                                <strong>Cancelled by Student.</strong> Workflow processing is disabled for this request.
+                                                            </div>
+                                                            <div class="mb-2 small">
+                                                                <strong>Student:</strong> <?php echo sanitize($row['full_name']); ?> (<?php echo sanitize($row['student_id'] ?: 'N/A'); ?>)
+                                                            </div>
+                                                            <div class="mb-2 small">
+                                                                <strong>Document:</strong> <?php echo sanitize($row['document_name']); ?>
+                                                            </div>
+                                                            <div class="mb-2 small">
+                                                                <strong>Purpose:</strong> <?php echo sanitize($row['purpose']); ?>
+                                                            </div>
+                                                            <div class="mb-2 small">
+                                                                <strong>Cancelled At:</strong> <?php echo !empty($row['cancelled_at']) ? date('F d, Y \a\t h:i A', strtotime($row['cancelled_at'])) : 'N/A'; ?>
+                                                            </div>
+                                                            <div class="small">
+                                                                <strong>Cancellation Reason:</strong>
+                                                                <div class="p-2 bg-light border rounded mt-1">
+                                                                    <?php echo !empty($row['cancel_reason']) ? sanitize($row['cancel_reason']) : 'No reason provided.'; ?>
                                                                 </div>
                                                             </div>
+                                                        </div>
+                                                        <div class="modal-footer">
+                                                            <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Close</button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        <?php else: ?>
+                                            <!-- Status Update Modal Trigger -->
+                                            <button type="button" class="btn btn-sm <?php echo $is_ready ? 'btn-success fw-bold' : 'btn-outline-primary'; ?>" 
+                                                    data-bs-toggle="modal" data-bs-target="#updateModal<?php echo $row['id']; ?>">
+                                                <?php if ($is_ready): ?>
+                                                    <i class="bi bi-check2-circle me-1"></i>Release / Update
+                                                <?php else: ?>
+                                                    <i class="bi bi-pencil-square me-1"></i>Update
+                                                <?php endif; ?>
+                                            </button>
 
-                                                            <div class="row g-3 mb-3">
-                                                                <div class="col-md-6">
-                                                                    <label class="form-label small fw-semibold text-muted">Document Name</label>
-                                                                    <input type="text" class="form-control form-control-sm bg-light" value="<?php echo sanitize($row['document_name']); ?>" readonly>
-                                                                </div>
-                                                                <div class="col-md-6">
-                                                                    <label class="form-label small fw-semibold text-muted">Cashier Fee to Collect</label>
-                                                                    <input type="text" class="form-control form-control-sm bg-light fw-bold text-success" value="₱<?php echo number_format($fee_val, 2); ?>" readonly>
-                                                                </div>
+                                            <!-- Update Modal -->
+                                            <div class="modal fade" id="updateModal<?php echo $row['id']; ?>" tabindex="-1" aria-hidden="true">
+                                                <div class="modal-dialog modal-dialog-centered modal-lg text-start">
+                                                    <div class="modal-content">
+                                                        <form method="POST" action="">
+                                                            <div class="modal-header <?php echo $is_ready ? 'bg-success text-white' : ''; ?>">
+                                                                <h5 class="modal-title fs-6 fw-bold">
+                                                                    Update Request #<?php echo sanitize($row['tracking_number']); ?>
+                                                                </h5>
+                                                                <button type="button" class="btn-close <?php echo $is_ready ? 'btn-close-white' : ''; ?>" data-bs-dismiss="modal" aria-label="Close"></button>
                                                             </div>
+                                                            <div class="modal-body">
+                                                                <input type="hidden" name="action" value="update_status">
+                                                                <input type="hidden" name="csrf_token" value="<?php echo sanitize($csrf_token); ?>">
+                                                                <input type="hidden" name="request_id" value="<?php echo $row['id']; ?>">
+
+                                                                <div class="row g-3 mb-3">
+                                                                    <div class="col-md-6">
+                                                                        <label class="form-label small fw-semibold text-muted">Student Name</label>
+                                                                        <input type="text" class="form-control form-control-sm bg-light" value="<?php echo sanitize($row['full_name']); ?>" readonly>
+                                                                    </div>
+                                                                    <div class="col-md-6">
+                                                                        <label class="form-label small fw-semibold text-muted">Student ID</label>
+                                                                        <input type="text" class="form-control form-control-sm bg-light" value="<?php echo sanitize($row['student_id'] ?: 'N/A'); ?>" readonly>
+                                                                    </div>
+                                                                </div>
+
+                                                                <div class="row g-3 mb-3">
+                                                                    <div class="col-md-6">
+                                                                        <label class="form-label small fw-semibold text-muted">Document Name</label>
+                                                                        <input type="text" class="form-control form-control-sm bg-light" value="<?php echo sanitize($row['document_name']); ?>" readonly>
+                                                                    </div>
+                                                                    <div class="col-md-6">
+                                                                        <label class="form-label small fw-semibold text-muted">Cashier Fee to Collect</label>
+                                                                        <input type="text" class="form-control form-control-sm bg-light fw-bold text-success" value="₱<?php echo number_format($fee_val, 2); ?>" readonly>
+                                                                    </div>
+                                                                </div>
+
+                                                                <div class="mb-3">
+                                                                    <label class="form-label small fw-semibold text-muted">Purpose of Request</label>
+                                                                    <input type="text" class="form-control form-control-sm bg-light" value="<?php echo sanitize($row['purpose']); ?>" readonly>
+                                                                </div>
 
                                                             <!-- Physical Check Reminder for Staff -->
                                                             <div class="p-3 bg-light border rounded-3 mb-3 small">
@@ -320,6 +402,7 @@ $csrf_token = generateCSRFToken();
                                                 </div>
                                             </div>
                                         </div>
+                                        <?php endif; ?>
                                     </td>
                                 </tr>
                             <?php endwhile; ?>

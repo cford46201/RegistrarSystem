@@ -35,8 +35,10 @@ $req_sql = "
 $req_params = [$start_date, $end_date];
 $req_types  = "ss";
 
-if (!empty($req_status_filter)) {
-    $req_sql .= " AND dr.status = ?";
+if ($req_status_filter === 'Cancelled') {
+    $req_sql .= " AND dr.is_cancelled = 1";
+} elseif (!empty($req_status_filter)) {
+    $req_sql .= " AND dr.status = ? AND dr.is_cancelled = 0";
     $req_params[] = $req_status_filter;
     $req_types .= "s";
 }
@@ -128,6 +130,7 @@ include __DIR__ . '/../includes/header.php';
                             <option value="Ready for Pickup" <?php echo $req_status_filter === 'Ready for Pickup' ? 'selected' : ''; ?>>Ready for Pickup</option>
                             <option value="Completed" <?php echo $req_status_filter === 'Completed' ? 'selected' : ''; ?>>Completed</option>
                             <option value="Rejected" <?php echo $req_status_filter === 'Rejected' ? 'selected' : ''; ?>>Rejected</option>
+                            <option value="Cancelled" <?php echo $req_status_filter === 'Cancelled' ? 'selected' : ''; ?>>Cancelled by Student</option>
                         </select>
                     </div>
                 <?php else: ?>
@@ -189,6 +192,7 @@ include __DIR__ . '/../includes/header.php';
                         <tbody>
                             <?php if ($requests_report && $requests_report->num_rows > 0): ?>
                                 <?php while ($r = $requests_report->fetch_assoc()): 
+                                    $is_cancelled = ((int)($r['is_cancelled'] ?? 0) === 1);
                                     $badge_class = match($r['status']) {
                                         'Pending' => 'bg-warning text-dark',
                                         'Processing' => 'bg-info text-dark',
@@ -210,15 +214,30 @@ include __DIR__ . '/../includes/header.php';
                                         <td class="small fw-medium text-dark"><?php echo sanitize($r['document_name']); ?></td>
                                         <td class="small text-muted" style="max-width: 200px;"><?php echo sanitize($r['purpose']); ?></td>
                                         <td>
-                                            <span class="badge <?php echo $badge_class; ?> px-2 py-1">
-                                                <?php echo sanitize($r['status']); ?>
-                                            </span>
+                                            <?php if ($is_cancelled): ?>
+                                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
+                                                    Cancelled by Student
+                                                </span>
+                                                <?php if (!empty($r['cancelled_at'])): ?>
+                                                    <div class="text-muted mt-1" style="font-size: 11px;">
+                                                        <?php echo date('M d, Y h:i A', strtotime($r['cancelled_at'])); ?>
+                                                    </div>
+                                                <?php endif; ?>
+                                            <?php else: ?>
+                                                <span class="badge <?php echo $badge_class; ?> px-2 py-1">
+                                                    <?php echo sanitize($r['status']); ?>
+                                                </span>
+                                            <?php endif; ?>
                                         </td>
                                         <td class="small text-muted">
                                             <?php echo date('M d, Y h:i A', strtotime($r['requested_at'])); ?>
                                         </td>
                                         <td class="pe-3 small text-muted">
-                                            <?php echo sanitize($r['remarks'] ?: '&mdash;'); ?>
+                                            <?php if ($is_cancelled): ?>
+                                                <?php echo !empty($r['cancel_reason']) ? 'Cancel reason: ' . sanitize($r['cancel_reason']) : '&mdash;'; ?>
+                                            <?php else: ?>
+                                                <?php echo !empty($r['remarks']) ? sanitize($r['remarks']) : '&mdash;'; ?>
+                                            <?php endif; ?>
                                         </td>
                                     </tr>
                                 <?php endwhile; ?>

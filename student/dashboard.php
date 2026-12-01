@@ -15,6 +15,15 @@ $full_name  = $_SESSION['full_name'];
 $student_id = $_SESSION['student_id'] ?? 'N/A';
 $today      = date('Y-m-d');
 
+// Fetch student academic standing & program
+$profile_stmt = $conn->prepare("SELECT program, year_level, department FROM users WHERE id = ?");
+$profile_stmt->bind_param("i", $user_id);
+$profile_stmt->execute();
+$user_profile = $profile_stmt->get_result()->fetch_assoc();
+$profile_stmt->close();
+$student_program = $user_profile['program'] ?? '';
+$student_year    = $user_profile['year_level'] ?? '';
+
 // 1. Check for student's active queue today (Waiting or Serving)
 $stmt = $conn->prepare("
     SELECT queue_number, service_type, status, created_at 
@@ -43,7 +52,7 @@ $stmt->close();
 
 // 3. Get student's 5 most recent document requests
 $stmt = $conn->prepare("
-    SELECT dr.tracking_number, dt.document_name, dr.status, dr.requested_at 
+    SELECT dr.tracking_number, dt.document_name, dr.status, dr.is_cancelled, dr.requested_at 
     FROM document_requests dr 
     JOIN document_types dt ON dr.document_type_id = dt.id 
     WHERE dr.user_id = ? 
@@ -69,6 +78,10 @@ include __DIR__ . '/../includes/header.php';
             <h2>Welcome, <?php echo sanitize($full_name); ?></h2>
             <div class="meta-info">
                 <span><i class="bi bi-person-badge me-1"></i>Student ID: <strong><?php echo sanitize($student_id); ?></strong></span>
+                <?php if (!empty($student_program)): ?>
+                    <span class="mx-2 opacity-50">&bull;</span>
+                    <span><i class="bi bi-mortarboard me-1"></i><strong><?php echo sanitize($student_program); ?></strong><?php echo !empty($student_year) ? ' (' . sanitize($student_year) . ')' : ''; ?></span>
+                <?php endif; ?>
                 <span class="mx-2 opacity-50">&bull;</span>
                 <span><i class="bi bi-calendar3 me-1"></i><?php echo date('F d, Y'); ?></span>
                 <span class="mx-2 opacity-50">&bull;</span>
@@ -76,6 +89,9 @@ include __DIR__ . '/../includes/header.php';
             </div>
         </div>
         <div class="d-flex gap-2 flex-wrap">
+            <a href="<?php echo url('student/profile.php'); ?>" class="btn btn-hero-outline px-3 py-2">
+                <i class="bi bi-person-circle me-1"></i>My Profile
+            </a>
             <a href="<?php echo url('student/request_document.php'); ?>" class="btn btn-hero-action px-3 py-2">
                 <i class="bi bi-file-earmark-plus me-1"></i>Request Document
             </a>
@@ -165,9 +181,11 @@ include __DIR__ . '/../includes/header.php';
                             </thead>
                             <tbody>
                                 <?php while ($req = $recent_requests->fetch_assoc()): 
+                                    $is_cancelled = ((int)($req['is_cancelled'] ?? 0) === 1);
                                     $status_class = match($req['status']) {
                                         'Pending' => 'badge-pending',
                                         'Processing' => 'badge-processing',
+                                        'Approved' => 'bg-primary text-white',
                                         'Ready for Pickup' => 'badge-ready',
                                         'Completed' => 'badge-completed',
                                         'Rejected' => 'badge-rejected',
@@ -180,9 +198,15 @@ include __DIR__ . '/../includes/header.php';
                                         </td>
                                         <td class="fw-medium text-dark"><?php echo sanitize($req['document_name']); ?></td>
                                         <td>
-                                            <span class="badge <?php echo $status_class; ?>">
-                                                <?php echo sanitize($req['status']); ?>
-                                            </span>
+                                            <?php if ($is_cancelled): ?>
+                                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                                    Cancelled by Student
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="badge <?php echo $status_class; ?>">
+                                                    <?php echo sanitize($req['status']); ?>
+                                                </span>
+                                            <?php endif; ?>
                                         </td>
                                         <td class="pe-3 text-muted small text-end">
                                             <?php echo date('M d, Y', strtotime($req['requested_at'])); ?>

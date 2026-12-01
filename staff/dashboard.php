@@ -53,13 +53,13 @@ $stmt->execute();
 $current_serving = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 
-// 3. Document requests statistics
+// 3. Document requests statistics (exclude student-cancelled requests from actionable counts)
 $doc_stats_query = "
     SELECT 
         COUNT(*) as total_requests,
-        SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as total_pending,
-        SUM(CASE WHEN status = 'Processing' THEN 1 ELSE 0 END) as total_processing,
-        SUM(CASE WHEN status = 'Ready for Pickup' THEN 1 ELSE 0 END) as total_ready
+        SUM(CASE WHEN status = 'Pending' AND is_cancelled = 0 THEN 1 ELSE 0 END) as total_pending,
+        SUM(CASE WHEN status = 'Processing' AND is_cancelled = 0 THEN 1 ELSE 0 END) as total_processing,
+        SUM(CASE WHEN status = 'Ready for Pickup' AND is_cancelled = 0 THEN 1 ELSE 0 END) as total_ready
     FROM document_requests
 ";
 $doc_stats_res = $conn->query($doc_stats_query);
@@ -69,9 +69,9 @@ $pending_requests    = (int)($doc_stats['total_pending'] ?? 0);
 $processing_requests = (int)($doc_stats['total_processing'] ?? 0);
 $ready_requests      = (int)($doc_stats['total_ready'] ?? 0);
 
-// 4. Recent pending document requests (up to 5)
+// 4. Recent document requests (up to 5)
 $recent_requests_query = "
-    SELECT dr.id, dr.tracking_number, dr.purpose, dr.status, dr.requested_at,
+    SELECT dr.id, dr.tracking_number, dr.purpose, dr.status, dr.is_cancelled, dr.requested_at,
            u.full_name, u.student_id, dt.document_name
     FROM document_requests dr
     JOIN users u ON dr.user_id = u.id
@@ -259,6 +259,7 @@ include __DIR__ . '/../includes/header.php';
                                 </thead>
                                 <tbody>
                                     <?php while ($r = $recent_requests->fetch_assoc()): 
+                                        $is_cancelled = ((int)($r['is_cancelled'] ?? 0) === 1);
                                         $badge_class = match($r['status']) {
                                             'Pending' => 'badge-pending',
                                             'Processing' => 'badge-processing',
@@ -281,9 +282,15 @@ include __DIR__ . '/../includes/header.php';
                                                 <small class="text-muted"><?php echo sanitize($r['document_name']); ?></small>
                                             </td>
                                             <td class="pe-3 text-end">
-                                                <span class="badge <?php echo $badge_class; ?>">
-                                                    <?php echo sanitize($r['status']); ?>
-                                                </span>
+                                                <?php if ($is_cancelled): ?>
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                                        Cancelled by Student
+                                                    </span>
+                                                <?php else: ?>
+                                                    <span class="badge <?php echo $badge_class; ?>">
+                                                        <?php echo sanitize($r['status']); ?>
+                                                    </span>
+                                                <?php endif; ?>
                                             </td>
                                         </tr>
                                     <?php endwhile; ?>
