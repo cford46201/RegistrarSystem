@@ -52,7 +52,7 @@ $stmt->close();
 
 // 3. Get student's 5 most recent document requests
 $stmt = $conn->prepare("
-    SELECT dr.tracking_number, dt.document_name, dr.status, dr.requested_at 
+    SELECT dr.tracking_number, dt.document_name, dr.status, dr.is_cancelled, dr.requested_at 
     FROM document_requests dr 
     JOIN document_types dt ON dr.document_type_id = dt.id 
     WHERE dr.user_id = ? 
@@ -181,9 +181,11 @@ include __DIR__ . '/../includes/header.php';
                             </thead>
                             <tbody>
                                 <?php while ($req = $recent_requests->fetch_assoc()): 
+                                    $is_cancelled = ((int)($req['is_cancelled'] ?? 0) === 1);
                                     $status_class = match($req['status']) {
                                         'Pending' => 'badge-pending',
                                         'Processing' => 'badge-processing',
+                                        'Approved' => 'bg-primary text-white',
                                         'Ready for Pickup' => 'badge-ready',
                                         'Completed' => 'badge-completed',
                                         'Rejected' => 'badge-rejected',
@@ -196,9 +198,15 @@ include __DIR__ . '/../includes/header.php';
                                         </td>
                                         <td class="fw-medium text-dark"><?php echo sanitize($req['document_name']); ?></td>
                                         <td>
-                                            <span class="badge <?php echo $status_class; ?>">
-                                                <?php echo sanitize($req['status']); ?>
-                                            </span>
+                                            <?php if ($is_cancelled): ?>
+                                                <span class="badge bg-danger-subtle text-danger border border-danger-subtle">
+                                                    Cancelled by Student
+                                                </span>
+                                            <?php else: ?>
+                                                <span class="badge <?php echo $status_class; ?>">
+                                                    <?php echo sanitize($req['status']); ?>
+                                                </span>
+                                            <?php endif; ?>
                                         </td>
                                         <td class="pe-3 text-muted small text-end">
                                             <?php echo date('M d, Y', strtotime($req['requested_at'])); ?>

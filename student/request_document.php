@@ -10,11 +10,16 @@
 require_once __DIR__ . '/../config/database.php';
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/check_migration.php';
+require_once __DIR__ . '/../includes/request_status.php';
 
 requireRole('student');
 
 $user_id = $_SESSION['user_id'];
 $error   = '';
+$allowed_purposes = getAllowedDocumentRequestPurposes();
+$selected_purpose = '';
+$other_purpose = '';
+$additional_remarks = '';
 
 // 1. Fetch all active document types including fee and requirements
 $doc_types_result = $conn->query("
@@ -42,13 +47,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCSRFToken($_POST['csrf_token'] ?? '')) {
         $error = 'Invalid submission token. Please reload and try again.';
     } else {
-        $doc_type_id = (int)($_POST['document_type_id'] ?? 0);
-        $purpose     = trim($_POST['purpose'] ?? '');
+        $doc_type_id        = (int)($_POST['document_type_id'] ?? 0);
+        $selected_purpose   = trim($_POST['purpose'] ?? '');
+        $other_purpose      = trim($_POST['other_purpose'] ?? '');
+        $additional_remarks = trim($_POST['additional_remarks'] ?? '');
+
+        $purpose_check = buildValidatedDocumentPurpose($selected_purpose, $other_purpose, $additional_remarks);
 
         // Input validation
-        if ($doc_type_id <= 0 || empty($purpose)) {
-            $error = 'Please select a document type and provide the purpose of your request.';
+        if ($doc_type_id <= 0) {
+            $error = 'Please select a document type.';
+        } elseif (!$purpose_check['valid']) {
+            $error = $purpose_check['error'];
         } else {
+            $purpose = $purpose_check['purpose'];
             // Verify document type exists and is active
             $check_stmt = $conn->prepare("SELECT document_name, fee FROM document_types WHERE id = ? AND is_active = 1");
             $check_stmt->bind_param("i", $doc_type_id);
@@ -200,14 +212,42 @@ include __DIR__ . '/../includes/header.php';
                                 <div class="form-text">Choose a document to inspect its fees, processing time, and physical requirements.</div>
                             </div>
 
-                            <!-- Purpose Textarea -->
-                            <div class="mb-4">
+                            <!-- Purpose Dropdown (Predefined Allowlist) -->
+                            <div class="mb-3">
                                 <label for="purpose" class="form-label fw-semibold">
                                     Purpose of Request <span class="text-danger">*</span>
                                 </label>
-                                <textarea class="form-control" id="purpose" name="purpose" rows="4"
-                                    placeholder="e.g. Scholarship application, employment requirement, board exam credentials, transfer records..." required><?php echo sanitize($_POST['purpose'] ?? ''); ?></textarea>
-                                <div class="form-text">Clearly describe your purpose for campus records and evaluation.</div>
+                                <select class="form-select py-2" id="purpose" name="purpose" required>
+                                    <option value="">-- Select a standardized purpose --</option>
+                                    <?php foreach ($allowed_purposes as $p_option): ?>
+                                        <option value="<?php echo sanitize($p_option); ?>" <?php echo ($selected_purpose === $p_option) ? 'selected' : ''; ?>>
+                                            <?php echo sanitize($p_option); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <div class="form-text">Choose the standardized purpose for your document request.</div>
+                            </div>
+
+                            <!-- Conditional Other Explanation -->
+                            <div class="mb-3" id="otherPurposeWrap" style="<?php echo ($selected_purpose === 'Other') ? '' : 'display: none;'; ?>">
+                                <label for="other_purpose" class="form-label fw-semibold">
+                                    Specify Other Purpose <span class="text-danger">*</span>
+                                </label>
+                                <input type="text" class="form-control" id="other_purpose" name="other_purpose"
+                                    maxlength="255" placeholder="Please specify your exact purpose (max 255 characters)"
+                                    value="<?php echo sanitize($other_purpose); ?>"
+                                    <?php echo ($selected_purpose === 'Other') ? 'required' : ''; ?>>
+                                <div class="form-text">Required when "Other" is selected.</div>
+                            </div>
+
+                            <!-- Optional Additional Remarks -->
+                            <div class="mb-4">
+                                <label for="additional_remarks" class="form-label fw-semibold">
+                                    Additional Remarks <span class="text-muted fw-normal">(Optional)</span>
+                                </label>
+                                <textarea class="form-control" id="additional_remarks" name="additional_remarks" rows="2"
+                                    maxlength="300" placeholder="Optional details such as receiving company, agency, school, or semester coverage..."><?php echo sanitize($additional_remarks); ?></textarea>
+                                <div class="form-text">Optional supporting note (max 300 characters).</div>
                             </div>
 
                             <!-- Guidance Notice Box -->
@@ -330,6 +370,25 @@ document.addEventListener('DOMContentLoaded', function() {
     docSelect.addEventListener('change', updatePreview);
     // Initial trigger if preselected
     updatePreview();
+
+    const purposeSelect = document.getElementById('purpose');
+    const otherWrap = document.getElementById('otherPurposeWrap');
+    const otherInput = document.getElementById('other_purpose');
+
+    function toggleOtherPurpose() {
+        if (!purposeSelect || !otherWrap || !otherInput) return;
+        const isOther = purposeSelect.value === 'Other';
+        otherWrap.style.display = isOther ? 'block' : 'none';
+        otherInput.required = isOther;
+        if (!isOther) {
+            otherInput.value = '';
+        }
+    }
+
+    if (purposeSelect) {
+        purposeSelect.addEventListener('change', toggleOtherPurpose);
+        toggleOtherPurpose();
+    }
 });
 </script>
 

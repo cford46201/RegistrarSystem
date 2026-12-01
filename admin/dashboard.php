@@ -30,11 +30,12 @@ $users_res = $conn->query($users_count_query)->fetch_assoc();
 $docs_count_query = "
     SELECT 
         COUNT(*) as total_requests,
-        SUM(CASE WHEN status = 'Pending' THEN 1 ELSE 0 END) as pending,
-        SUM(CASE WHEN status = 'Processing' THEN 1 ELSE 0 END) as processing,
-        SUM(CASE WHEN status = 'Ready for Pickup' THEN 1 ELSE 0 END) as ready,
-        SUM(CASE WHEN status = 'Completed' THEN 1 ELSE 0 END) as completed,
-        SUM(CASE WHEN status = 'Rejected' THEN 1 ELSE 0 END) as rejected
+        SUM(CASE WHEN status = 'Pending' AND is_cancelled = 0 THEN 1 ELSE 0 END) as pending,
+        SUM(CASE WHEN status = 'Processing' AND is_cancelled = 0 THEN 1 ELSE 0 END) as processing,
+        SUM(CASE WHEN status = 'Ready for Pickup' AND is_cancelled = 0 THEN 1 ELSE 0 END) as ready,
+        SUM(CASE WHEN status = 'Completed' AND is_cancelled = 0 THEN 1 ELSE 0 END) as completed,
+        SUM(CASE WHEN status = 'Rejected' AND is_cancelled = 0 THEN 1 ELSE 0 END) as rejected,
+        SUM(CASE WHEN is_cancelled = 1 THEN 1 ELSE 0 END) as cancelled
     FROM document_requests
 ";
 $docs_res = $conn->query($docs_count_query)->fetch_assoc();
