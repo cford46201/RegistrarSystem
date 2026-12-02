@@ -269,6 +269,12 @@ if (!function_exists('isNavActive')) {
                                         <span>Manage Requests</span>
                                     </a>
                                 </li>
+                                <li class="sidebar-nav-item">
+                                    <a class="sidebar-nav-link <?php echo isNavActive('graduate_tracer.php'); ?>" href="<?php echo url('staff/graduate_tracer.php'); ?>">
+                                        <i class="bi bi-person-workspace"></i>
+                                        <span>Graduate Tracer</span>
+                                    </a>
+                                </li>
 
                             <?php elseif ($user_role === 'admin'): ?>
                                 <!-- Admin Navigation Links -->
@@ -294,6 +300,12 @@ if (!function_exists('isNavActive')) {
                                     <a class="sidebar-nav-link <?php echo isNavActive('reports.php'); ?>" href="<?php echo url('admin/reports.php'); ?>">
                                         <i class="bi bi-bar-chart-line"></i>
                                         <span>Reports</span>
+                                    </a>
+                                </li>
+                                <li class="sidebar-nav-item">
+                                    <a class="sidebar-nav-link <?php echo isNavActive('graduate_tracer.php'); ?>" href="<?php echo url('admin/graduate_tracer.php'); ?>">
+                                        <i class="bi bi-person-workspace"></i>
+                                        <span>Graduate Tracer</span>
                                     </a>
                                 </li>
                             <?php endif; ?>

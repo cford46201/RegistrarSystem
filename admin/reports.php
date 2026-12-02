@@ -20,13 +20,26 @@ $tab        = trim($_GET['tab'] ?? 'requests'); // 'requests' or 'queues'
 
 // 1. Fetch distinct document types for filters
 $doc_types_list = $conn->query("SELECT id, document_name FROM document_types ORDER BY document_name ASC");
+$doc_types_map = [];
+if ($doc_types_list) {
+    while ($dt_row = $doc_types_list->fetch_assoc()) {
+        $doc_types_map[(int)$dt_row['id']] = $dt_row['document_name'];
+    }
+    $doc_types_list->data_seek(0);
+}
 
 // 2. Tab: Document Requests Report
 $req_status_filter = trim($_GET['req_status'] ?? '');
 $req_doc_filter    = (int)($_GET['doc_type_id'] ?? 0);
+$req_name_filter   = trim($_GET['student_name'] ?? '');
+$req_sid_filter    = trim($_GET['student_id'] ?? '');
+$req_dept_filter   = trim($_GET['department'] ?? '');
+$req_prog_filter   = trim($_GET['program'] ?? '');
+$req_degree_filter = trim($_GET['degree_level'] ?? '');
+$req_year_filter   = trim($_GET['year_level'] ?? '');
 
 $req_sql = "
-    SELECT dr.*, u.full_name, u.student_id, u.email, dt.document_name
+    SELECT dr.*, u.full_name, u.student_id, u.email, u.department, u.program, u.degree_level, u.year_level, dt.document_name
     FROM document_requests dr
     JOIN users u ON dr.user_id = u.id
     JOIN document_types dt ON dr.document_type_id = dt.id
@@ -46,6 +59,36 @@ if ($req_doc_filter > 0) {
     $req_sql .= " AND dr.document_type_id = ?";
     $req_params[] = $req_doc_filter;
     $req_types .= "i";
+}
+if ($req_name_filter !== '') {
+    $req_sql .= " AND u.full_name LIKE ?";
+    $req_params[] = '%' . $req_name_filter . '%';
+    $req_types .= 's';
+}
+if ($req_sid_filter !== '') {
+    $req_sql .= " AND u.student_id LIKE ?";
+    $req_params[] = '%' . $req_sid_filter . '%';
+    $req_types .= 's';
+}
+if ($req_dept_filter !== '') {
+    $req_sql .= " AND u.department LIKE ?";
+    $req_params[] = '%' . $req_dept_filter . '%';
+    $req_types .= 's';
+}
+if ($req_prog_filter !== '') {
+    $req_sql .= " AND u.program LIKE ?";
+    $req_params[] = '%' . $req_prog_filter . '%';
+    $req_types .= 's';
+}
+if ($req_degree_filter !== '') {
+    $req_sql .= " AND u.degree_level = ?";
+    $req_params[] = $req_degree_filter;
+    $req_types .= 's';
+}
+if ($req_year_filter !== '') {
+    $req_sql .= " AND u.year_level = ?";
+    $req_params[] = $req_year_filter;
+    $req_types .= 's';
 }
 $req_sql .= " ORDER BY dr.requested_at DESC";
 
@@ -91,6 +134,26 @@ include __DIR__ . '/../includes/header.php';
 ?>
 
 <div class="container py-4">
+    <!-- Print-only header -->
+    <div class="print-only print-report-header mb-3">
+        <h4 class="fw-bold mb-1">Cebu Technological University &mdash; Daanbantayan Campus</h4>
+        <div class="fw-semibold">Office of the Campus Registrar &mdash; Operational Report</div>
+        <div class="small">Generated: <?php echo date('F d, Y h:i A'); ?></div>
+        <div class="small">Period: <?php echo date('M d, Y', strtotime($start_date)); ?> &ndash; <?php echo date('M d, Y', strtotime($end_date)); ?></div>
+        <?php
+        $applied = [];
+        if ($req_status_filter !== '') $applied[] = 'Status: ' . ($req_status_filter === 'Cancelled' ? 'Cancelled by Student' : $req_status_filter);
+        if ($req_doc_filter > 0) $applied[] = 'Document: ' . ($doc_types_map[$req_doc_filter] ?? ('#' . $req_doc_filter));
+        if ($req_name_filter !== '') $applied[] = 'Name: ' . $req_name_filter;
+        if ($req_sid_filter !== '') $applied[] = 'Student ID: ' . $req_sid_filter;
+        if ($req_degree_filter !== '') $applied[] = 'Degree: ' . $req_degree_filter;
+        if ($req_year_filter !== '') $applied[] = 'Year: ' . $req_year_filter;
+        if ($req_dept_filter !== '') $applied[] = 'Dept: ' . $req_dept_filter;
+        if ($req_prog_filter !== '') $applied[] = 'Program: ' . $req_prog_filter;
+        if (!empty($applied)): ?>
+            <div class="small">Filters: <?php echo sanitize(implode(' | ', $applied)); ?></div>
+        <?php endif; ?>
+    </div>
     <!-- Header -->
     <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
         <div>
@@ -132,6 +195,49 @@ include __DIR__ . '/../includes/header.php';
                             <option value="Rejected" <?php echo $req_status_filter === 'Rejected' ? 'selected' : ''; ?>>Rejected</option>
                             <option value="Cancelled" <?php echo $req_status_filter === 'Cancelled' ? 'selected' : ''; ?>>Cancelled by Student</option>
                         </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Document Type</label>
+                        <select name="doc_type_id" class="form-select form-select-sm">
+                            <option value="">All Documents</option>
+                            <?php while ($dt = $doc_types_list->fetch_assoc()): ?>
+                                <option value="<?php echo (int)$dt['id']; ?>" <?php echo $req_doc_filter === (int)$dt['id'] ? 'selected' : ''; ?>><?php echo sanitize($dt['document_name']); ?></option>
+                            <?php endwhile; $doc_types_list->data_seek(0); ?>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Student Name</label>
+                        <input type="text" name="student_name" class="form-control form-control-sm" value="<?php echo sanitize($req_name_filter); ?>">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Student ID</label>
+                        <input type="text" name="student_id" class="form-control form-control-sm" value="<?php echo sanitize($req_sid_filter); ?>">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Degree Level</label>
+                        <select name="degree_level" class="form-select form-select-sm">
+                            <option value="">All Levels</option>
+                            <?php foreach (['Undergraduate', "Master's", 'Doctoral'] as $dl): ?>
+                                <option value="<?php echo sanitize($dl); ?>" <?php echo $req_degree_filter === $dl ? 'selected' : ''; ?>><?php echo sanitize($dl); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Year Level</label>
+                        <select name="year_level" class="form-select form-select-sm">
+                            <option value="">All Years</option>
+                            <?php foreach (['1st Year', '2nd Year', '3rd Year', '4th Year', "1st Year Master's", "2nd Year Master's", '1st Year Doctoral', '2nd Year Doctoral', 'Comprehensive Exam / Thesis', 'Dissertation Candidate', 'Graduated / Alumni'] as $yl): ?>
+                                <option value="<?php echo sanitize($yl); ?>" <?php echo $req_year_filter === $yl ? 'selected' : ''; ?>><?php echo sanitize($yl); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Department</label>
+                        <input type="text" name="department" class="form-control form-control-sm" value="<?php echo sanitize($req_dept_filter); ?>">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-semibold text-muted mb-1">Program</label>
+                        <input type="text" name="program" class="form-control form-control-sm" value="<?php echo sanitize($req_prog_filter); ?>">
                     </div>
                 <?php else: ?>
                     <div class="col-md-3">
@@ -185,6 +291,8 @@ include __DIR__ . '/../includes/header.php';
                                 <th>Document</th>
                                 <th>Purpose</th>
                                 <th>Status</th>
+                                <th>Year Level</th>
+                                <th>Program / Degree</th>
                                 <th>Submitted</th>
                                 <th class="pe-3">Staff Remarks</th>
                             </tr>
@@ -229,6 +337,8 @@ include __DIR__ . '/../includes/header.php';
                                                 </span>
                                             <?php endif; ?>
                                         </td>
+                                        <td class="small text-muted"><?php echo sanitize($r['year_level'] ?: 'N/A'); ?></td>
+                                        <td class="small text-muted"><?php echo sanitize($r['program'] ?: 'N/A'); ?><?php if (!empty($r['degree_level'])): ?><br><span class="text-muted"><?php echo sanitize($r['degree_level']); ?></span><?php endif; ?></td>
                                         <td class="small text-muted">
                                             <?php echo date('M d, Y h:i A', strtotime($r['requested_at'])); ?>
                                         </td>
@@ -243,7 +353,7 @@ include __DIR__ . '/../includes/header.php';
                                 <?php endwhile; ?>
                             <?php else: ?>
                                 <tr>
-                                    <td colspan="7" class="text-center py-4 text-muted">No document requests found in the selected date range.</td>
+                                    <td colspan="9" class="text-center py-4 text-muted">No document requests found in the selected date range.</td>
                                 </tr>
                             <?php endif; ?>
                         </tbody>

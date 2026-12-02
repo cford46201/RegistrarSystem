@@ -1692,3 +1692,20 @@ select.auth-input-control option {
         padding: 1.5rem 1.25rem;
     }
 }
+
+.print-only { display: none; }
+
+.print-only {
+    display: none;
+}
+
+@media print {
+    .dashboard-sidebar, .dashboard-topbar, .sidebar-backdrop, .drawer-header, .drawer-account-section, .no-print, .btn, .nav-tabs, .card-header .btn, form[action=''] .btn { display: none !important; }
+    .dashboard-main-area { margin-left: 0 !important; }
+    .dashboard-content { padding: 0 !important; }
+    .print-only { display: block !important; }
+    .print-report-header { border-bottom: 2px solid #0d47a1; padding-bottom: 8px; }
+    table { font-size: 11px; }
+    .table-responsive { overflow: visible !important; }
+    body { background: #fff !important; }
+}

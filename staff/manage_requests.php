@@ -52,6 +52,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
 
 // Filter handling
 $status_filter = trim($_GET['status'] ?? '');
+$year_filter = trim($_GET['year_level'] ?? '');
 $allowed_filters = ['Pending', 'Processing', 'Approved', 'Ready for Pickup', 'Completed', 'Rejected', 'Cancelled'];
 
 // Count summary (exclude student-cancelled requests from actionable workflow counts)
@@ -71,7 +72,7 @@ $counts_res = $conn->query($counts_query)->fetch_assoc();
 
 // Fetch requests with joined document requirements and fees
 $requests_query = "
-    SELECT dr.*, u.full_name, u.student_id, u.email as ctu_email, u.personal_gmail, 
+    SELECT dr.*, u.full_name, u.student_id, u.email as ctu_email, u.personal_gmail, u.year_level, u.program, u.degree_level,
            dt.document_name, dt.fee, dt.requirements
     FROM document_requests dr
     JOIN users u ON dr.user_id = u.id
@@ -86,18 +87,33 @@ $order_clause = " ORDER BY dr.is_cancelled ASC, CASE dr.status
     WHEN 'Completed' THEN 5 
     ELSE 6 END, dr.requested_at DESC";
 
+$where = [];
+$params = [];
+$types = '';
 if ($status_filter === 'Cancelled') {
-    $requests_query .= " WHERE dr.is_cancelled = 1" . $order_clause;
-    $requests_res = $conn->query($requests_query);
+    $where[] = "dr.is_cancelled = 1";
 } elseif (in_array($status_filter, $allowed_filters, true)) {
-    $requests_query .= " WHERE dr.status = ? AND dr.is_cancelled = 0" . $order_clause;
+    $where[] = "dr.status = ? AND dr.is_cancelled = 0";
+    $params[] = $status_filter;
+    $types .= 's';
+}
+if ($year_filter !== '') {
+    $where[] = "u.year_level = ?";
+    $params[] = $year_filter;
+    $types .= 's';
+}
+if (!empty($where)) {
+    $requests_query .= " WHERE " . implode(' AND ', $where);
+}
+$requests_query .= $order_clause;
+
+if (!empty($types)) {
     $req_stmt = $conn->prepare($requests_query);
-    $req_stmt->bind_param("s", $status_filter);
+    $req_stmt->bind_param($types, ...$params);
     $req_stmt->execute();
     $requests_res = $req_stmt->get_result();
     $req_stmt->close();
 } else {
-    $requests_query .= $order_clause;
     $requests_res = $conn->query($requests_query);
 }
 
@@ -148,30 +164,54 @@ $csrf_token = generateCSRFToken();
     </div>
 
     <!-- Filter Buttons -->
+    <?php
+    $buildStatusTabUrl = function ($statusVal = '') use ($year_filter) {
+        $q = [];
+        if ($statusVal !== '') {
+            $q['status'] = $statusVal;
+        }
+        if ($year_filter !== '') {
+            $q['year_level'] = $year_filter;
+        }
+        return url('staff/manage_requests.php' . (!empty($q) ? '?' . http_build_query($q) : ''));
+    };
+    ?>
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div class="btn-group btn-group-sm">
-            <a href="<?php echo url('staff/manage_requests.php'); ?>" class="btn <?php echo empty($status_filter) ? 'btn-primary' : 'btn-outline-secondary'; ?>">
+            <a href="<?php echo $buildStatusTabUrl(''); ?>" class="btn <?php echo empty($status_filter) ? 'btn-primary' : 'btn-outline-secondary'; ?>">
                 All (<?php echo (int)($counts_res['total'] ?? 0); ?>)
             </a>
-            <a href="<?php echo url('staff/manage_requests.php?status=Ready for Pickup'); ?>" class="btn <?php echo $status_filter === 'Ready for Pickup' ? 'btn-success fw-bold' : 'btn-outline-success'; ?>">
+            <a href="<?php echo $buildStatusTabUrl('Ready for Pickup'); ?>" class="btn <?php echo $status_filter === 'Ready for Pickup' ? 'btn-success fw-bold' : 'btn-outline-success'; ?>">
                 Ready for Pickup (<?php echo (int)($counts_res['ready'] ?? 0); ?>)
             </a>
-            <a href="<?php echo url('staff/manage_requests.php?status=Pending'); ?>" class="btn <?php echo $status_filter === 'Pending' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
+            <a href="<?php echo $buildStatusTabUrl('Pending'); ?>" class="btn <?php echo $status_filter === 'Pending' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
                 Pending (<?php echo (int)($counts_res['pending'] ?? 0); ?>)
             </a>
-            <a href="<?php echo url('staff/manage_requests.php?status=Processing'); ?>" class="btn <?php echo $status_filter === 'Processing' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
+            <a href="<?php echo $buildStatusTabUrl('Processing'); ?>" class="btn <?php echo $status_filter === 'Processing' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
                 Processing (<?php echo (int)($counts_res['processing'] ?? 0); ?>)
             </a>
-            <a href="<?php echo url('staff/manage_requests.php?status=Approved'); ?>" class="btn <?php echo $status_filter === 'Approved' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
+            <a href="<?php echo $buildStatusTabUrl('Approved'); ?>" class="btn <?php echo $status_filter === 'Approved' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
                 Approved (<?php echo (int)($counts_res['approved'] ?? 0); ?>)
             </a>
-            <a href="<?php echo url('staff/manage_requests.php?status=Completed'); ?>" class="btn <?php echo $status_filter === 'Completed' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
+            <a href="<?php echo $buildStatusTabUrl('Completed'); ?>" class="btn <?php echo $status_filter === 'Completed' ? 'btn-primary' : 'btn-outline-secondary'; ?>">
                 Completed (<?php echo (int)($counts_res['completed'] ?? 0); ?>)
             </a>
-            <a href="<?php echo url('staff/manage_requests.php?status=Cancelled'); ?>" class="btn <?php echo $status_filter === 'Cancelled' ? 'btn-danger fw-bold' : 'btn-outline-danger'; ?>">
+            <a href="<?php echo $buildStatusTabUrl('Cancelled'); ?>" class="btn <?php echo $status_filter === 'Cancelled' ? 'btn-danger fw-bold' : 'btn-outline-danger'; ?>">
                 Cancelled (<?php echo (int)($counts_res['cancelled'] ?? 0); ?>)
             </a>
         </div>
+        <form method="GET" action="" class="d-flex gap-2 align-items-center">
+            <?php if ($status_filter !== ''): ?>
+                <input type="hidden" name="status" value="<?php echo sanitize($status_filter); ?>">
+            <?php endif; ?>
+            <select name="year_level" class="form-select form-select-sm" style="min-width: 180px;">
+                <option value="">All Year Levels</option>
+                <?php foreach (['1st Year', '2nd Year', '3rd Year', '4th Year', "1st Year Master's", "2nd Year Master's", '1st Year Doctoral', '2nd Year Doctoral', 'Comprehensive Exam / Thesis', 'Dissertation Candidate', 'Graduated / Alumni'] as $yl): ?>
+                    <option value="<?php echo sanitize($yl); ?>" <?php echo $year_filter === $yl ? 'selected' : ''; ?>><?php echo sanitize($yl); ?></option>
+                <?php endforeach; ?>
+            </select>
+            <button type="submit" class="btn btn-sm btn-primary">Filter</button>
+        </form>
     </div>
 
     <div class="card border-0 shadow-sm rounded-3">
@@ -213,6 +253,9 @@ $csrf_token = generateCSRFToken();
                                     <td>
                                         <div class="fw-semibold <?php echo $is_cancelled ? 'text-muted' : 'text-dark'; ?>"><?php echo sanitize($row['full_name']); ?></div>
                                         <small class="text-muted"><?php echo sanitize($row['student_id'] ?: 'N/A'); ?> &bull; <?php echo sanitize($row['ctu_email']); ?></small>
+                                        <?php if (!empty($row['year_level'])): ?>
+                                            <div class="small text-primary"><?php echo sanitize($row['year_level']); ?></div>
+                                        <?php endif; ?>
                                     </td>
                                     <td>
                                         <div class="fw-semibold <?php echo $is_cancelled ? 'text-muted' : 'text-dark'; ?>"><?php echo sanitize($row['document_name']); ?></div>

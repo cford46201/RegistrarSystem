@@ -204,6 +204,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Search and Filter parameters
 $role_filter = trim($_GET['role'] ?? '');
 $search = trim($_GET['q'] ?? '');
+$year_filter = trim($_GET['year_level'] ?? '');
 
 $query = "SELECT * FROM users WHERE 1=1";
 $params = [];
@@ -222,6 +223,12 @@ if (!empty($search)) {
     $params[] = $search_param;
     $params[] = $search_param;
     $types .= "sss";
+}
+
+if ($year_filter !== '') {
+    $query .= " AND year_level = ?";
+    $params[] = $year_filter;
+    $types .= "s";
 }
 
 $query .= " ORDER BY id DESC";
@@ -271,7 +278,7 @@ include __DIR__ . '/../includes/header.php';
                         <input type="text" name="q" class="form-control" placeholder="Search by name, email, or Student ID..." value="<?php echo sanitize($search); ?>">
                     </div>
                 </div>
-                <div class="col-md-4">
+                <div class="col-md-3">
                     <select name="role" class="form-select form-select-sm">
                         <option value="">All Roles</option>
                         <option value="student" <?php echo $role_filter === 'student' ? 'selected' : ''; ?>>Students Only</option>
@@ -279,9 +286,17 @@ include __DIR__ . '/../includes/header.php';
                         <option value="admin" <?php echo $role_filter === 'admin' ? 'selected' : ''; ?>>Admins Only</option>
                     </select>
                 </div>
-                <div class="col-md-3 d-flex gap-2">
+                <div class="col-md-3">
+                    <select name="year_level" class="form-select form-select-sm">
+                        <option value="">All Year Levels</option>
+                        <?php foreach (['1st Year', '2nd Year', '3rd Year', '4th Year', "1st Year Master's", "2nd Year Master's", '1st Year Doctoral', '2nd Year Doctoral', 'Comprehensive Exam / Thesis', 'Dissertation Candidate', 'Graduated / Alumni'] as $yl): ?>
+                            <option value="<?php echo sanitize($yl); ?>" <?php echo $year_filter === $yl ? 'selected' : ''; ?>><?php echo sanitize($yl); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-md-2 d-flex gap-2">
                     <button type="submit" class="btn btn-sm btn-primary flex-fill">Filter</button>
-                    <?php if (!empty($search) || !empty($role_filter)): ?>
+                    <?php if (!empty($search) || !empty($role_filter) || !empty($year_filter)): ?>
                         <a href="<?php echo url('admin/manage_users.php'); ?>" class="btn btn-sm btn-outline-secondary">Reset</a>
                     <?php endif; ?>
                 </div>
